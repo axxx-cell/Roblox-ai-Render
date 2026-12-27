@@ -1,6 +1,6 @@
-      - name: Render video with Blender
-        shell: bash
-        run: |
+       name: Render video with Blender
+       shell: bash
+       run: |
           cd "$RENDER_DIR"
 
           echo "Working directory: $(pwd)"
