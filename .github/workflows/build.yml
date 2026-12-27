@@ -23,10 +23,10 @@
             echo "Blender rendering failed."
             exit "$BLENDER_STATUS"
           fi
-
-         name: Diagnose video output
-        if: always()
-        run: |
+  
+          name: Diagnose video output
+       if: always()
+       run: |
           echo "Searching for generated video files..."
           find _render_input -type f \
             \( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.mov" \) \
@@ -34,7 +34,7 @@
 
           echo "Blender log:"
           tail -n 100 blender-render.log || true
-
+ 
         name: Verify and upload MP4
         run: |
           mkdir -p output
@@ -53,7 +53,7 @@
             -show_entries format=duration \
             -of default=noprint_wrappers=1 \
             output/roblox-story.mp4
-
+ 
         name: Upload finished video
         uses: actions/upload-artifact@v4
         with:
