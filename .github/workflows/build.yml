@@ -34,7 +34,6 @@
 
           echo "Blender log:"
           tail -n 100 blender-render.log || true
- 
         name: Verify and upload MP4
         run: |
           mkdir -p output
