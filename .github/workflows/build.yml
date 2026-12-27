@@ -1,80 +1,49 @@
-name: ROBLOX AI STUDIO - Auto Build
-
-"on":
-  push:
-    paths:
-      - "*.zip"
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  render:
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Blender and FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y blender ffmpeg unzip
-
-      - name: Extract uploaded ZIP files
-        shell: bash
-        run: |
-          mkdir -p _render_input
-          found=0
-
-          while IFS= read -r -d '' file; do
-            echo "Extracting: $file"
-            unzip -o "$file" -d _render_input
-            found=1
-          done < <(find . -maxdepth 1 -type f -name "*.zip" -print0)
-
-          if [ "$found" -eq 0 ]; then
-            echo "ERROR: No ZIP files found in repository root."
-            exit 1
-          fi
-
-      - name: Locate renderer and story
-        run: |
-          SCRIPT=$(find _render_input -type f -name render_story.py | head -n 1)
-
-          if [ -z "$SCRIPT" ]; then
-            echo "ERROR: render_story.py not found."
-            exit 1
-          fi
-
-          RENDER_DIR=$(dirname "$SCRIPT")
-
-          if [ ! -f "$RENDER_DIR/story.json" ]; then
-            echo "ERROR: story.json must be beside render_story.py."
-            exit 1
-          fi
-
-          echo "RENDER_DIR=$RENDER_DIR" >> "$GITHUB_ENV"
-
-          echo "Renderer: $SCRIPT"
-          echo "Story: $RENDER_DIR/story.json"
-
       - name: Render video with Blender
+        shell: bash
         run: |
           cd "$RENDER_DIR"
 
-          blender -b -t 2 --python render_story.py
+          echo "Working directory: $(pwd)"
+          echo "Files before rendering:"
+          ls -lah
 
-      - name: Find and verify MP4
+          blender --version
+
+          set +e
+          blender -b -t 2 --python render_story.py 2>&1 | tee "$GITHUB_WORKSPACE/blender-render.log"
+          BLENDER_STATUS=${PIPESTATUS[0]}
+          set -e
+
+          echo "Blender exit code: $BLENDER_STATUS"
+
+          echo "Files after rendering:"
+          find "$GITHUB_WORKSPACE/_render_input" -type f -printf '%p (%s bytes)\n'
+
+          if [ "$BLENDER_STATUS" -ne 0 ]; then
+            echo "Blender rendering failed."
+            exit "$BLENDER_STATUS"
+          fi
+
+      - name: Diagnose video output
+        if: always()
+        run: |
+          echo "Searching for generated video files..."
+          find _render_input -type f \
+            \( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.mov" \) \
+            -printf '%p (%s bytes)\n'
+
+          echo "Blender log:"
+          tail -n 100 blender-render.log || true
+
+      - name: Verify and upload MP4
         run: |
           mkdir -p output
 
-          VIDEO=$(find "$RENDER_DIR" -type f -name "roblox-story.mp4" -size +0c | head -n 1)
+          VIDEO=$(find _render_input -type f \
+            -iname "roblox-story.mp4" -size +0c | head -n 1)
 
           if [ -z "$VIDEO" ]; then
-            echo "ERROR: Blender did not generate roblox-story.mp4."
+            echo "ERROR: No valid roblox-story.mp4 was generated."
             exit 1
           fi
 
@@ -85,12 +54,9 @@ jobs:
             -of default=noprint_wrappers=1 \
             output/roblox-story.mp4
 
-          echo "MP4 successfully verified."
-
       - name: Upload finished video
         uses: actions/upload-artifact@v4
         with:
           name: roblox-story-mp4
           path: output/roblox-story.mp4
           retention-days: 7
-          
