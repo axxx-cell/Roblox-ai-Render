@@ -1,7 +1,6 @@
-```yaml
 name: ROBLOX AI STUDIO - Auto Build
 
-on:
+"on":
   push:
     paths:
       - "*.zip"
@@ -24,54 +23,69 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y blender ffmpeg unzip
 
-      - name: Find and extract uploaded ZIP files
+      - name: Extract uploaded ZIP files
+        shell: bash
         run: |
           mkdir -p _render_input
           found=0
 
-          while IFS= read -r -d '' zipfile; do
-            echo "Extracting: $zipfile"
-            unzip -o "$zipfile" -d _render_input
+          while IFS= read -r -d '' file; do
+            echo "Extracting: $file"
+            unzip -o "$file" -d _render_input
             found=1
           done < <(find . -maxdepth 1 -type f -name "*.zip" -print0)
 
           if [ "$found" -eq 0 ]; then
-            echo "No ZIP files found."
+            echo "ERROR: No ZIP files found in repository root."
             exit 1
           fi
 
-      - name: Locate render files
+      - name: Locate renderer and story
         run: |
-          SCRIPT=$(find _render_input -name render_story.py -type f | head -n 1)
-          STORY=$(find _render_input -name story.json -type f | head -n 1)
+          SCRIPT=$(find _render_input -type f -name render_story.py | head -n 1)
 
-          if [ -z "$SCRIPT" ] || [ -z "$STORY" ]; then
-            echo "Missing render_story.py or story.json."
+          if [ -z "$SCRIPT" ]; then
+            echo "ERROR: render_story.py not found."
             exit 1
           fi
 
+          RENDER_DIR=$(dirname "$SCRIPT")
+
+          if [ ! -f "$RENDER_DIR/story.json" ]; then
+            echo "ERROR: story.json must be beside render_story.py."
+            exit 1
+          fi
+
+          echo "RENDER_DIR=$RENDER_DIR" >> "$GITHUB_ENV"
+
+          echo "Renderer: $SCRIPT"
+          echo "Story: $RENDER_DIR/story.json"
+
+      - name: Render video with Blender
+        run: |
+          cd "$RENDER_DIR"
+
+          blender -b -t 2 --python render_story.py
+
+      - name: Find and verify MP4
+        run: |
           mkdir -p output
-          echo "RENDER_SCRIPT=$SCRIPT" >> "$GITHUB_ENV"
-          echo "STORY_FILE=$STORY" >> "$GITHUB_ENV"
 
-      - name: Render Roblox story
-        run: |
-          blender -b -t 2 \
-            --python "$RENDER_SCRIPT" \
-            -- --story "$STORY_FILE" \
-            --output output/roblox-story.mp4
+          VIDEO=$(find "$RENDER_DIR" -type f -name "roblox-story.mp4" -size +0c | head -n 1)
 
-      - name: Verify rendered video
-        run: |
-          if [ ! -s output/roblox-story.mp4 ]; then
-            echo "Render failed: MP4 not found."
+          if [ -z "$VIDEO" ]; then
+            echo "ERROR: Blender did not generate roblox-story.mp4."
             exit 1
           fi
+
+          cp "$VIDEO" output/roblox-story.mp4
 
           ffprobe -v error \
             -show_entries format=duration \
             -of default=noprint_wrappers=1 \
             output/roblox-story.mp4
+
+          echo "MP4 successfully verified."
 
       - name: Upload finished video
         uses: actions/upload-artifact@v4
@@ -79,4 +93,3 @@ jobs:
           name: roblox-story-mp4
           path: output/roblox-story.mp4
           retention-days: 7
-```
